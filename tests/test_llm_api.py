@@ -7,6 +7,7 @@ và client đọc đúng nhãn từ response.
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import anthropic
@@ -18,7 +19,9 @@ from textclf.config import LABELS
 from textclf.llm_api import (
     ClaudeClassifier,
     OpenAICompatibleClassifier,
+    RunAborted,
     TypeSafeDecisionClassifier,
+    UsageLimiter,
     predictions_table,
 )
 from textclf.prompts import LABEL_SCHEMA, SYSTEM_PROMPT
@@ -28,6 +31,7 @@ ANSWER = "HUM"
 
 class FakeAPIHandler(BaseHTTPRequestHandler):
     requests: list[dict] = []
+    error_status: int | None = None  # đặt giá trị để giả lập server từ chối (429, 401...)
 
     def log_message(self, *args):  # tắt log của http.server
         pass
@@ -36,6 +40,15 @@ class FakeAPIHandler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         FakeAPIHandler.requests.append({"path": self.path, "headers": dict(self.headers),
                                         "body": body})
+        if FakeAPIHandler.error_status is not None:
+            data = json.dumps({"error": {"message": "Budget has been exceeded",
+                                         "type": "budget_exceeded"}}).encode()
+            self.send_response(FakeAPIHandler.error_status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.path.startswith("/v1/messages"):
             payload = {
                 "id": "msg_test", "type": "message", "role": "assistant",
@@ -75,6 +88,7 @@ class FakeAPIHandler(BaseHTTPRequestHandler):
 @pytest.fixture()
 def server():
     FakeAPIHandler.requests = []
+    FakeAPIHandler.error_status = None
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), FakeAPIHandler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -123,6 +137,77 @@ def test_openai_compatible_request_and_parse(server):
     assert body["model"] == "qwen-test" and body["temperature"] == 0
     assert body["messages"][0] == {"role": "system", "content": SYSTEM_PROMPT}
     assert body["response_format"]["json_schema"]["schema"] == LABEL_SCHEMA
+    assert body["max_tokens"] == 50  # chặn câu trả lời dài bất thường
+    # Không gửi field `user`: server của Khoa áp trần ngân sách thấp hơn nếu field này có email.
+    assert "user" not in body
+
+
+def openai_classifier(server, **kwargs):
+    client = openai.OpenAI(api_key="test-key", base_url=f"{server}/v1", max_retries=0)
+    return OpenAICompatibleClassifier(model="qwen-test", client=client, **kwargs)
+
+
+QUESTIONS = [f"Who is person number {i} ?" for i in range(6)]
+
+
+def test_token_budget_stops_run_before_exceeding(server):
+    limiter = UsageLimiter(max_concurrency=1)
+    clf = openai_classifier(server, limiter=limiter)
+    est = clf.estimate_tokens(QUESTIONS[0])
+    limiter.max_total_tokens = 2 * est + 10  # server tính 306 token/request -> chỉ đủ cho 2 request
+
+    with pytest.raises(RunAborted) as info:
+        clf.classify_many(QUESTIONS)
+    assert len(FakeAPIHandler.requests) == 2
+    assert limiter.total_tokens <= limiter.max_total_tokens
+    preds = info.value.predictions
+    assert [p.label for p in preds[:2]] == [ANSWER, ANSWER]
+    assert all(p.label is None and "QuotaError" in p.error for p in preds[2:])
+
+
+@pytest.mark.parametrize("status", [429, 401, 402, 403])
+def test_quota_or_auth_error_stops_whole_run(server, status):
+    FakeAPIHandler.error_status = status
+    clf = openai_classifier(server, limiter=UsageLimiter(max_concurrency=1))
+    with pytest.raises(RunAborted) as info:
+        clf.classify_many(QUESTIONS)
+    assert len(FakeAPIHandler.requests) == 1  # dừng ngay sau lần bị từ chối đầu tiên
+    assert f"HTTP {status}" in info.value.reason
+
+
+def test_shared_limiter_stops_other_classifiers(server, few_shot):
+    limiter = UsageLimiter(max_concurrency=1)
+    FakeAPIHandler.error_status = 429
+    with pytest.raises(RunAborted):
+        openai_classifier(server, limiter=limiter).classify_many(QUESTIONS[:2])
+    with pytest.raises(RunAborted):
+        openai_classifier(server, few_shot=few_shot, limiter=limiter).classify_many(QUESTIONS[:2])
+    assert len(FakeAPIHandler.requests) == 1
+
+
+def test_many_consecutive_errors_stop_run():
+    client = openai.OpenAI(api_key="x", base_url="http://127.0.0.1:9/v1", max_retries=0)
+    clf = OpenAICompatibleClassifier(client=client,
+                                     limiter=UsageLimiter(max_concurrency=1, max_consecutive_errors=3))
+    with pytest.raises(RunAborted, match="3 lỗi liên tiếp"):
+        clf.classify_many(QUESTIONS)
+    assert clf.limiter.n_requests == 3
+
+
+def test_cache_avoids_paying_twice(server, tmp_path):
+    cache = tmp_path / "cache.jsonl"
+    first = openai_classifier(server, cache_path=cache).classify(QUESTIONS[0])
+    again = openai_classifier(server, cache_path=cache).classify(QUESTIONS[0])
+    assert len(FakeAPIHandler.requests) == 1
+    assert not first.cached and again.cached and again.label == ANSWER
+
+
+def test_requests_per_minute_limit_waits(server):
+    limiter = UsageLimiter(max_concurrency=2, requests_per_minute=2, window_s=0.5)
+    t0 = time.perf_counter()
+    preds = openai_classifier(server, limiter=limiter).classify_many(QUESTIONS[:4])
+    assert all(p.label == ANSWER for p in preds)
+    assert time.perf_counter() - t0 >= 0.5  # request thứ 3, 4 phải chờ cửa sổ kế tiếp
 
 
 def test_typesafe_request_and_parse(server):
