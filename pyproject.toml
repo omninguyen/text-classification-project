@@ -15,3 +15,10 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+# Lỗi cú pháp, tên chưa định nghĩa, import thừa...; ghi rõ để không đổi theo mặc định của từng phiên bản ruff.
+select = ["E4", "E7", "E9", "F"]
