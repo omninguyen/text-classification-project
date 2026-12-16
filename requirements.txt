@@ -1,0 +1,28 @@
+# Lõi
+numpy>=2.0
+pandas>=2.2
+scikit-learn>=1.5
+scipy>=1.11
+matplotlib>=3.8
+tqdm>=4.66
+
+# Mô hình mở & fine-tune (CPU là đủ, GPU sẽ nhanh hơn)
+torch>=2.4
+transformers>=4.57
+datasets>=3.0
+accelerate>=1.0
+peft>=0.13
+sentence-transformers>=3.0
+
+# API LLM / Decision model
+anthropic>=2.21  # cần tham số `fallbacks` (beta server-side-fallback)
+openai>=1.50
+requests>=2.32
+python-dotenv>=1.0
+pydantic>=2.7
+
+# Notebook & kiểm thử
+jupyter
+nbconvert
+ipykernel
+pytest>=8.0

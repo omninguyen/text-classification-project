@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Bí mật
+.env
+
+# Mô hình, checkpoint và log sinh ra khi chạy (nặng, không commit)
+models/
+outputs/
+logs/
