@@ -32,7 +32,7 @@ bộ ví dụ few-shot và một hàm tính metric. Tất cả được đánh g
 | 3 | Dùng **mô hình mở** để phân loại | ✅ Đã chạy | (a) Embedding câu (MiniLM-L6, BGE-base) + Logistic Regression. (b) NLI zero-shot (BART-large-MNLI). (c) LLM mở Qwen2.5-Instruct 1.5B và 3B chạy local, zero-shot và few-shot, cùng prompt với phần API. | [`03_open_models.ipynb`](../notebooks/03_open_models.ipynb), [`open_models.py`](../src/textclf/open_models.py) |
 | 4 | **Huấn luyện** mô hình dựa trên **BERT** hoặc **SLM** | ✅ Đã chạy cả hai | Fine-tune toàn bộ DistilBERT và BERT-base. Fine-tune SLM Qwen2.5-0.5B bằng LoRA. Chọn checkpoint theo validation, **không** theo test. | [`04_finetune_bert.ipynb`](../notebooks/04_finetune_bert.ipynb), [`05_finetune_slm.ipynb`](../notebooks/05_finetune_slm.ipynb), [`finetune.py`](../src/textclf/finetune.py) |
 | — | Dữ liệu: TREC hoặc bộ phân loại đơn giản | ✅ | TREC (Li & Roth 2002), 6 nhãn thô. | [`data/trec/`](../data/trec), [`data.py`](../src/textclf/data.py) |
-| Đầu ra | **Mã nguồn sạch** | ✅ | Gói Python `textclf` (src layout, có docstring và type hint), cấu hình tập trung trong `config.py`, không có key trong code, `pytest` 15 test. | [`src/textclf/`](../src/textclf), [`tests/`](../tests) |
+| Đầu ra | **Mã nguồn sạch** | ✅ | Gói Python `textclf` (src layout, có docstring và type hint), cấu hình tập trung trong `config.py`, không có key trong code, `pytest` 24 test. | [`src/textclf/`](../src/textclf), [`tests/`](../tests) |
 | Đầu ra | **Jupyter notebook sạch** | ✅ | 6 notebook chạy được từ đầu đến cuối theo thứ tự, đã lưu output, không có đường dẫn tuyệt đối hay cảnh báo thừa, metadata đã dọn bằng `scripts/clean_notebooks.py`. | [`notebooks/`](../notebooks) |
 | Đầu ra | **Báo cáo** việc đã làm + **so sánh các phương pháp** | ✅ | Tài liệu này, cùng bảng và hình do notebook 06 sinh tự động. | [`06_compare_results.ipynb`](../notebooks/06_compare_results.ipynb), [`results/`](../results) |
 
@@ -97,6 +97,13 @@ Các điểm chung trong [`llm_api.py`](../src/textclf/llm_api.py):
 
 - Gọi song song bằng `ThreadPoolExecutor`. SDK của Anthropic và OpenAI tự retry khi gặp lỗi 429 hoặc 5xx. Client
   TypeSafe không retry.
+- **Chống vượt hạn mức** (`UsageLimiter`):
+  - Giới hạn số request đồng thời, request/phút và token/phút phía client.
+  - Đặt trần token cho cả lượt chạy, kiểm tra trước khi gửi từng request.
+  - Gặp lỗi hết hạn mức hoặc sai key (HTTP 401/402/403, hoặc 429 sau khi đã thử lại), hoặc nhiều lỗi liên tiếp,
+    thì dừng cả lượt chạy và không lưu kết quả thiếu.
+  - Cache câu trả lời theo nội dung request, nên chạy lại notebook không tốn thêm.
+  - Mỗi cấu hình được chạy thử trên 20 câu validation trước khi chạy 500 câu test.
 - Mỗi request được ghi vào một file log JSONL trong `logs/`, gồm câu hỏi, nhãn, câu trả lời thô, số token, độ trễ và
   lỗi (nếu có).
 - Lỗi được ghi lại thay vì làm dừng cả lần chạy. Câu bị lỗi được tính là **sai**, và số câu lỗi được ghi vào kết quả.
