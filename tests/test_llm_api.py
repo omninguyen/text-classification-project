@@ -79,6 +79,8 @@ class FakeAPIHandler(BaseHTTPRequestHandler):
             return
         data = json.dumps(payload).encode()
         self.send_response(200)
+        if self.path.endswith("/chat/completions"):
+            self.send_header("x-litellm-response-cost", "0.000125")
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -133,6 +135,7 @@ def test_openai_compatible_request_and_parse(server):
     pred = clf.classify("Who invented the telephone ?")
 
     assert pred.error is None and pred.label == ANSWER
+    assert pred.cost_usd == pytest.approx(0.000125)  # chi phí đọc từ header của server
     body = FakeAPIHandler.requests[-1]["body"]
     assert body["model"] == "qwen-test" and body["temperature"] == 0
     assert body["messages"][0] == {"role": "system", "content": SYSTEM_PROMPT}

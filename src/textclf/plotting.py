@@ -163,7 +163,7 @@ def plot_method_comparison(table: pd.DataFrame, path: Path | None = None) -> plt
         ax2.set_xlim(low / 2.5, 10 ** np.ceil(np.log10(high) + 0.6))
     ax2.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:g}"))
     ax2.xaxis.set_minor_formatter(plt.NullFormatter())
-    ax2.set_xlabel("ms / câu (thang log, CPU 4 nhân)")
+    ax2.set_xlabel("ms / câu (thang log; CPU 4 nhân, API tính độ trễ qua mạng)")
     ax2.set_title("Thời gian suy luận")
 
     for ax in (ax1, ax2):
