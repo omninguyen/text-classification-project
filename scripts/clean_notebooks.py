@@ -1,5 +1,8 @@
 """Dọn notebook trước khi commit: bỏ metadata thời gian chạy, giữ nguyên output.
 
+Cũng bỏ các dòng cảnh báo phụ thuộc môi trường chạy (xem ``ENV_NOISE``), ví dụ cảnh báo của HuggingFace Hub
+khi máy không đặt ``HF_TOKEN``. Các cảnh báo khác được giữ nguyên.
+
     python scripts/clean_notebooks.py notebooks/*.ipynb            # giữ output
     python scripts/clean_notebooks.py --clear-outputs notebooks/*.ipynb
 """
@@ -7,6 +10,21 @@
 import argparse
 
 import nbformat
+
+ENV_NOISE = ("Warning: You are sending unauthenticated requests to the HF Hub",)
+
+
+def _strip_env_noise(outputs: list) -> list:
+    kept = []
+    for out in outputs:
+        if out.get("output_type") == "stream" and out.get("name") == "stderr":
+            lines = [ln for ln in out["text"].splitlines(keepends=True)
+                     if ln.strip() and not ln.startswith(ENV_NOISE)]
+            if not lines:
+                continue
+            out["text"] = "".join(lines)
+        kept.append(out)
+    return kept
 
 
 def clean(path: str, clear_outputs: bool) -> None:
@@ -16,9 +34,13 @@ def clean(path: str, clear_outputs: bool) -> None:
     for i, cell in enumerate(nb.cells):
         cell.metadata = {}
         cell.id = f"cell-{i:02d}"
-        if cell.cell_type == "code" and clear_outputs:
+        if cell.cell_type != "code":
+            continue
+        if clear_outputs:
             cell.outputs = []
             cell.execution_count = None
+        else:
+            cell.outputs = _strip_env_noise(cell.outputs)
     nbformat.write(nb, path)
 
 

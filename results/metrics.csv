@@ -1,0 +1,15 @@
+method_id,Phương pháp,Nhóm,accuracy,macro_f1,weighted_f1,train_time_s,infer_ms_per_q,n_params,n_trainable_params,uses_train_data
+classical_tfidf_svm,TF-IDF + Linear SVM,1. Truyền thống,0.902,0.8971848092550824,0.9015530212681374,0.308,0.0102,184878,184878,True
+classical_tfidf_lr,TF-IDF + Logistic Regression,1. Truyền thống,0.896,0.8914701910041457,0.8949647885152181,6.247,0.0094,184878,184878,True
+classical_tfidf_wordchar_svm,TF-IDF từ + ký tự + Linear SVM,1. Truyền thống,0.892,0.8860489769216636,0.8899223227177441,0.909,0.0542,462474,462474,True
+classical_bow_nb,BoW + Multinomial NB,1. Truyền thống,0.852,0.8383663707556889,0.849150510187542,0.154,0.0116,351960,351960,True
+open_bge_base_lr,BGE-base embedding + LR,3. Mô hình mở (không fine-tune),0.94,0.9294246211270373,0.9397742341944417,80.51,11.966,109482240,4614,True
+open_minilm_lr,MiniLM-L6 embedding + LR,3. Mô hình mở (không fine-tune),0.894,0.88309913101576,0.8916315814649212,33.83,1.272,22713216,2310,True
+open_qwen3b_fewshot,Qwen2.5-3B-Instruct few-shot (local),3. Mô hình mở (không fine-tune),0.82,0.8530694205382988,0.8268429734340367,,308.612,3085938688,0,True
+open_qwen3b_zeroshot,Qwen2.5-3B-Instruct zero-shot (local),3. Mô hình mở (không fine-tune),0.768,0.7870524561296435,0.7843402653908672,,333.098,3085938688,0,False
+open_qwen1.5b_fewshot,Qwen2.5-1.5B-Instruct few-shot (local),3. Mô hình mở (không fine-tune),0.75,0.7254160485222013,0.7550914506756535,,200.914,1543714304,0,True
+open_nli_bart_zeroshot,BART-large-MNLI zero-shot (NLI),3. Mô hình mở (không fine-tune),0.586,0.6307795692332548,0.5912569288011071,,465.566,407344131,0,False
+open_qwen1.5b_zeroshot,Qwen2.5-1.5B-Instruct zero-shot (local),3. Mô hình mở (không fine-tune),0.602,0.5669133181414712,0.5755259993667174,,197.052,1543714304,0,False
+ft_distilbert,DistilBERT fine-tune,4. Fine-tune BERT / SLM,0.972,0.9756648258303438,0.9715373704782003,533.0,4.882,66958086,66958086,True
+ft_qwen0.5b_lora,Qwen2.5-0.5B + LoRA (SLM),4. Fine-tune BERT / SLM,0.978,0.9723320861689025,0.977819832457727,927.4,9.402,496206208,2168064,True
+ft_bert_base,BERT-base fine-tune,4. Fine-tune BERT / SLM,0.974,0.9685528412726385,0.9736705281097067,782.7,9.208,109486854,109486854,True

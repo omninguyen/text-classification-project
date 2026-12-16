@@ -2,6 +2,7 @@
 numpy>=2.0
 pandas>=2.2
 scikit-learn>=1.5
+scipy>=1.11
 matplotlib>=3.8
 tqdm>=4.66
 
@@ -14,7 +15,7 @@ peft>=0.13
 sentence-transformers>=3.0
 
 # API LLM / Decision model
-anthropic>=0.70
+anthropic>=2.21  # cần tham số `fallbacks` (beta server-side-fallback)
 openai>=1.50
 requests>=2.32
 python-dotenv>=1.0
