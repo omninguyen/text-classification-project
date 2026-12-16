@@ -103,6 +103,10 @@ pytest
 Sao chép `.env.example` thành `.env` rồi điền key cần dùng (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` +
 `OPENAI_BASE_URL`, `TYPESAFE_API_KEY`). Thiếu key nào thì cấu hình đó được bỏ qua, notebook vẫn chạy hết.
 
+Để không vượt hạn mức của server, `UsageLimiter` giới hạn request đồng thời, request/phút, token/phút và
+tổng token mỗi lượt chạy. Gặp lỗi hết hạn mức hoặc sai key thì notebook dừng ngay và không lưu kết quả thiếu.
+Câu trả lời được cache trong `logs/`, nên chạy lại không tốn thêm.
+
 ## Dữ liệu
 
 TREC Question Classification — X. Li & D. Roth, *Learning Question Classifiers*, COLING 2002.
