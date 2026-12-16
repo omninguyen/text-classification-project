@@ -15,11 +15,11 @@ bộ ví dụ few-shot và một hàm tính metric. Tất cả được đánh g
   chỉ học một bộ phân loại tuyến tính, tổng thời gian dưới 1.5 phút.
 - **Phương pháp truyền thống:** TF-IDF + Linear SVM đạt **0.902**. Huấn luyện dưới 1 giây và suy luận khoảng 0.01
   ms/câu, nhanh hơn các mô hình fine-tune khoảng 500–900 lần.
+- **API LLM:** Qwen-27B trên server của Khoa CNTT, cùng prompt, đạt **0.948 / 0.932** khi few-shot (18 ví dụ) và
+  0.926 / 0.902 khi zero-shot. Không cần huấn luyện, ngang BGE + LR, nhưng vẫn kém nhóm fine-tune có ý nghĩa thống kê
+  (p < 0.05). Cả 2 × 500 câu tốn khoảng $0.23. Claude và TypeSafe có code và test, nhưng chưa chạy vì không có key.
 - **LLM mở cỡ nhỏ dùng prompt (chạy local)** kém hơn cả TF-IDF: Qwen2.5-3B few-shot đạt 0.820, bản 1.5B zero-shot
   đạt 0.602. NLI zero-shot (BART-MNLI) chỉ đạt 0.586.
-- **API LLM / Decision model:** code đầy đủ và đã kiểm thử với server giả lập, nhưng **chưa chạy với API thật** vì
-  không có key. Số liệu công bố trong repo tham khảo (mục 6) cho thấy Claude Opus 5.5 zero-shot đạt khoảng 0.972,
-  ngang nhóm fine-tune mà không cần dữ liệu huấn luyện.
 
 ---
 
@@ -28,7 +28,7 @@ bộ ví dụ few-shot và một hàm tính metric. Tất cả được đánh g
 | # | Yêu cầu | Trạng thái | Đã làm | Ở đâu |
 |---|---|---|---|---|
 | 1 | Huấn luyện mô hình phân loại bằng **phương pháp truyền thống** | ✅ Đã chạy | BoW / TF-IDF (n-gram từ, n-gram ký tự) + Multinomial NB, Logistic Regression, Linear SVM. Chọn siêu tham số bằng GridSearchCV 5-fold, có kiểm tra trên validation. | [`01_classical_ml.ipynb`](../notebooks/01_classical_ml.ipynb), [`classical.py`](../src/textclf/classical.py) |
-| 2 | Dùng **API của LLM / Decision model** để phân loại | ⚠️ Đã viết code và kiểm thử, **chưa chạy với API thật** (không có API key, theo lựa chọn khi làm bài) | 3 client: Claude (Anthropic SDK, structured output JSON schema, fallback phía server), server tương thích OpenAI (OpenAI, vLLM, Ollama…), Decision model TypeSafe `jev` (câu hỏi `choice`). Có zero-shot và few-shot, chạy song song, ghi log từng request, xử lý lỗi. Kiểm thử bằng server HTTP giả lập (pytest) và một lần chạy hết notebook 02 với server giả lập. | [`02_llm_api.ipynb`](../notebooks/02_llm_api.ipynb), [`llm_api.py`](../src/textclf/llm_api.py), [`prompts.py`](../src/textclf/prompts.py), [`tests/test_llm_api.py`](../tests/test_llm_api.py) |
+| 2 | Dùng **API của LLM / Decision model** để phân loại | ✅ Đã chạy với **Qwen-27B** (server Khoa CNTT). ⚠️ Claude và TypeSafe chưa chạy (không có key) | 3 client: Claude (Anthropic SDK, structured output JSON schema, fallback phía server), server tương thích OpenAI (server Khoa, OpenAI, vLLM…), Decision model TypeSafe `jev` (câu hỏi `choice`). Có zero-shot và few-shot, chống vượt hạn mức, cache, ghi log từng request, xử lý lỗi. Kiểm thử bằng server HTTP giả lập (pytest). | [`02_llm_api.ipynb`](../notebooks/02_llm_api.ipynb), [`llm_api.py`](../src/textclf/llm_api.py), [`prompts.py`](../src/textclf/prompts.py), [`tests/test_llm_api.py`](../tests/test_llm_api.py) |
 | 3 | Dùng **mô hình mở** để phân loại | ✅ Đã chạy | (a) Embedding câu (MiniLM-L6, BGE-base) + Logistic Regression. (b) NLI zero-shot (BART-large-MNLI). (c) LLM mở Qwen2.5-Instruct 1.5B và 3B chạy local, zero-shot và few-shot, cùng prompt với phần API. | [`03_open_models.ipynb`](../notebooks/03_open_models.ipynb), [`open_models.py`](../src/textclf/open_models.py) |
 | 4 | **Huấn luyện** mô hình dựa trên **BERT** hoặc **SLM** | ✅ Đã chạy cả hai | Fine-tune toàn bộ DistilBERT và BERT-base. Fine-tune SLM Qwen2.5-0.5B bằng LoRA. Chọn checkpoint theo validation, **không** theo test. | [`04_finetune_bert.ipynb`](../notebooks/04_finetune_bert.ipynb), [`05_finetune_slm.ipynb`](../notebooks/05_finetune_slm.ipynb), [`finetune.py`](../src/textclf/finetune.py) |
 | — | Dữ liệu: TREC hoặc bộ phân loại đơn giản | ✅ | TREC (Li & Roth 2002), 6 nhãn thô. | [`data/trec/`](../data/trec), [`data.py`](../src/textclf/data.py) |
@@ -109,9 +109,21 @@ Các điểm chung trong [`llm_api.py`](../src/textclf/llm_api.py):
 - Lỗi được ghi lại thay vì làm dừng cả lần chạy. Câu bị lỗi được tính là **sai**, và số câu lỗi được ghi vào kết quả.
 - Key chỉ đọc từ biến môi trường hoặc file `.env` (đã có trong `.gitignore`). Thiếu key thì cấu hình đó được bỏ qua.
 
-**Trạng thái.** Lần chạy này không có API key, nên notebook 02 chỉ in các request sẽ gửi đi và báo bỏ qua từng cấu
-hình. **Báo cáo không có, và cũng không tự bịa, số liệu cho phần API.** Để chắc code chạy được khi có key, đã kiểm thử
-như sau:
+**Đã chạy: Qwen-27B trên server của Khoa CNTT** (`https://api-fit.hcmus.edu.vn/v1`, tương thích OpenAI, header của
+server cho biết model thật là Qwen3.8-27B). Server có hạn mức $5 mỗi khung 5 giờ, $40 mỗi tuần, 300 request/phút,
+300000 token/phút và 8 request đồng thời. Notebook đặt giới hạn phía client khoảng 2/3 các mức này và trần 800000 token.
+
+| Bước | Request | Token (vào + ra) | Chi phí |
+|---|---|---|---|
+| Chạy thử 20 câu validation × 2 cấu hình | 40 | 22934 | $0.009 |
+| Zero-shot, 500 câu test | 500 | 142122 + 5751 | $0.063 |
+| Few-shot (18 ví dụ), 500 câu test | 500 | 419622 + 3670 | $0.172 |
+
+Không có request nào lỗi. Model không trả phần reasoning, mỗi câu trả lời chỉ khoảng 8–12 token. Chi phí lấy từ
+header `x-litellm-response-cost` mà server trả về cho từng request.
+
+**Chưa chạy: Claude và TypeSafe** (không có key). Báo cáo không có, và cũng không tự bịa, số liệu cho 2 client này.
+Để chắc code chạy được khi có key, đã kiểm thử như sau:
 
 1. **`tests/test_llm_api.py`.** Dựng một server HTTP giả lập trên máy, đóng vai cả 3 API, rồi kiểm tra từng client:
    gửi đúng endpoint, đúng header (`anthropic-beta`, `Authorization`), đúng body (system prompt, thứ tự vai trò của các
@@ -121,8 +133,8 @@ như sau:
    lập luôn trả lời "HUM", nên accuracy là 0.13. Con số này chỉ xác nhận quy trình chạy thông suốt. Kết quả lần chạy
    thử **không** được đưa vào repo.
 
-Mô hình LLM mở chạy local ở mục 3.3 dùng **cùng prompt và cùng ví dụ few-shot** với phần API. Vì vậy dự án vẫn có số
-liệu cho cách "phân loại bằng prompt LLM" (xem mục 4). Số liệu tham khảo cho các API thật nằm ở mục 6.
+Mô hình LLM mở chạy local ở mục 3.3 dùng **cùng prompt và cùng ví dụ few-shot** với Qwen-27B, nên so sánh được trực
+tiếp ảnh hưởng của kích thước mô hình (mục 5). Số liệu tham khảo cho Claude, TypeSafe và gpt-4o-mini nằm ở mục 6.
 
 ### 3.3 Mô hình mở, không fine-tune (notebook 03)
 
@@ -163,21 +175,24 @@ Mỗi dòng là một phương pháp, xếp theo accuracy trên **500 câu test*
 | 1 | 4. Fine-tune BERT / SLM | Qwen2.5-0.5B + LoRA (SLM) | 0.978 | 0.972 | 15.5 phút | 9.40 | 2.2M |
 | 2 | 4. Fine-tune BERT / SLM | BERT-base fine-tune | 0.974 | 0.969 | 13.0 phút | 9.21 | 109.5M |
 | 3 | 4. Fine-tune BERT / SLM | DistilBERT fine-tune | 0.972 | 0.976 | 8.9 phút | 4.88 | 67.0M |
-| 4 | 3. Mô hình mở (không fine-tune) | BGE-base embedding + LR | 0.940 | 0.929 | 80.5 s | 11.97 | 5K |
-| 5 | 1. Truyền thống | TF-IDF + Linear SVM | 0.902 | 0.897 | 0.3 s | 0.01 | 185K |
-| 6 | 1. Truyền thống | TF-IDF + Logistic Regression | 0.896 | 0.891 | 6.2 s | 0.01 | 185K |
-| 7 | 3. Mô hình mở (không fine-tune) | MiniLM-L6 embedding + LR | 0.894 | 0.883 | 33.8 s | 1.27 | 2K |
-| 8 | 1. Truyền thống | TF-IDF từ + ký tự + Linear SVM | 0.892 | 0.886 | 0.9 s | 0.05 | 462K |
-| 9 | 1. Truyền thống | BoW + Multinomial NB | 0.852 | 0.838 | 0.2 s | 0.01 | 352K |
-| 10 | 3. Mô hình mở (không fine-tune) | Qwen2.5-3B-Instruct few-shot (local) | 0.820 | 0.853 | — | 308.61 | 0 |
-| 11 | 3. Mô hình mở (không fine-tune) | Qwen2.5-3B-Instruct zero-shot (local) | 0.768 | 0.787 | — | 333.10 | 0 (zero-shot) |
-| 12 | 3. Mô hình mở (không fine-tune) | Qwen2.5-1.5B-Instruct few-shot (local) | 0.750 | 0.725 | — | 200.91 | 0 |
-| 13 | 3. Mô hình mở (không fine-tune) | Qwen2.5-1.5B-Instruct zero-shot (local) | 0.602 | 0.567 | — | 197.05 | 0 (zero-shot) |
-| 14 | 3. Mô hình mở (không fine-tune) | BART-large-MNLI zero-shot (NLI) | 0.586 | 0.631 | — | 465.57 | 0 (zero-shot) |
+| 4 | 2. API LLM / Decision model | Qwen-27B few-shot (API) | 0.948 | 0.932 | — | 1564.78 | — |
+| 5 | 3. Mô hình mở (không fine-tune) | BGE-base embedding + LR | 0.940 | 0.929 | 80.5 s | 11.97 | 5K |
+| 6 | 2. API LLM / Decision model | Qwen-27B zero-shot (API) | 0.926 | 0.902 | — | 1187.26 | 0 (zero-shot) |
+| 7 | 1. Truyền thống | TF-IDF + Linear SVM | 0.902 | 0.897 | 0.3 s | 0.01 | 185K |
+| 8 | 1. Truyền thống | TF-IDF + Logistic Regression | 0.896 | 0.891 | 6.2 s | 0.01 | 185K |
+| 9 | 3. Mô hình mở (không fine-tune) | MiniLM-L6 embedding + LR | 0.894 | 0.883 | 33.8 s | 1.27 | 2K |
+| 10 | 1. Truyền thống | TF-IDF từ + ký tự + Linear SVM | 0.892 | 0.886 | 0.9 s | 0.05 | 462K |
+| 11 | 1. Truyền thống | BoW + Multinomial NB | 0.852 | 0.838 | 0.2 s | 0.01 | 352K |
+| 12 | 3. Mô hình mở (không fine-tune) | Qwen2.5-3B-Instruct few-shot (local) | 0.820 | 0.853 | — | 308.61 | 0 |
+| 13 | 3. Mô hình mở (không fine-tune) | Qwen2.5-3B-Instruct zero-shot (local) | 0.768 | 0.787 | — | 333.10 | 0 (zero-shot) |
+| 14 | 3. Mô hình mở (không fine-tune) | Qwen2.5-1.5B-Instruct few-shot (local) | 0.750 | 0.725 | — | 200.91 | 0 |
+| 15 | 3. Mô hình mở (không fine-tune) | Qwen2.5-1.5B-Instruct zero-shot (local) | 0.602 | 0.567 | — | 197.05 | 0 (zero-shot) |
+| 16 | 3. Mô hình mở (không fine-tune) | BART-large-MNLI zero-shot (NLI) | 0.586 | 0.631 | — | 465.57 | 0 (zero-shot) |
 
 - **Huấn luyện:** thời gian học mô hình cuối cùng. Không tính GridSearch (01), nhưng tính cả thời gian mã hoá tập
   train thành embedding (03). Dấu "—" nghĩa là không huấn luyện.
-- **Suy luận:** thời gian trung bình mỗi câu khi dự đoán cả tập test theo batch, trên CPU 4 nhân.
+- **Suy luận:** thời gian trung bình mỗi câu khi dự đoán cả tập test theo batch, trên CPU 4 nhân. Với API là độ trễ
+  trung bình của mỗi request qua mạng (gửi 4 request song song).
 - **Tham số học:** số tham số được cập nhật khi học. "0 (zero-shot)" là không dùng dữ liệu train. "0" ở các dòng
   few-shot nghĩa là chỉ dùng 18 ví dụ trong prompt, không cập nhật trọng số.
 
@@ -186,7 +201,7 @@ Phương pháp tốt nhất của mỗi nhóm:
 | Nhóm | Phương pháp tốt nhất | Accuracy | Macro-F1 | Huấn luyện | Suy luận (ms/câu) |
 |---|---|---|---|---|---|
 | 1. Truyền thống | TF-IDF + Linear SVM | 0.902 | 0.897 | 0.3 s | 0.01 |
-| 2. API LLM / Decision model | *chưa chạy (không có key)*, xem mục 6 | — | — | — | — |
+| 2. API LLM / Decision model | Qwen-27B few-shot (API) | 0.948 | 0.932 | — | 1564.78 |
 | 3. Mô hình mở (không fine-tune) | BGE-base embedding + LR | 0.940 | 0.929 | 80.5 s | 11.97 |
 | 4. Fine-tune BERT / SLM | Qwen2.5-0.5B + LoRA (SLM) | 0.978 | 0.972 | 15.5 phút | 9.40 |
 
@@ -194,7 +209,8 @@ Phương pháp tốt nhất của mỗi nhóm:
 
 ![Accuracy và thời gian suy luận của các phương pháp](../results/figures/comparison.png)
 
-Trục thời gian dùng thang log. Từ TF-IDF + SVM đến Qwen2.5-3B, thời gian suy luận chênh nhau khoảng 30000 lần.
+Trục thời gian dùng thang log. Từ TF-IDF + SVM đến Qwen2.5-3B, thời gian suy luận chênh nhau khoảng 30000 lần. Với
+API, phần lớn độ trễ (1.2–1.6 giây) là thời gian mạng và hàng đợi của server.
 
 ### 4.3 Khác biệt có ý nghĩa thống kê không?
 
@@ -206,7 +222,9 @@ Với 500 câu test, mỗi câu sai làm giảm 0.2 điểm accuracy. Khoảng t
 | Qwen2.5-0.5B + LoRA (SLM) | 0.978 | [0.964, 0.990] | — |
 | BERT-base fine-tune | 0.974 | [0.958, 0.986] | 0.69 |
 | DistilBERT fine-tune | 0.972 | [0.956, 0.984] | 0.51 |
+| Qwen-27B few-shot (API) | 0.948 | [0.928, 0.968] | < 0.001 |
 | BGE-base embedding + LR | 0.940 | [0.920, 0.960] | 0.0003 |
+| Qwen-27B zero-shot (API) | 0.926 | [0.904, 0.948] | < 1e-6 |
 | TF-IDF + Linear SVM | 0.902 | [0.876, 0.926] | < 1e-9 |
 | Qwen2.5-3B-Instruct few-shot | 0.820 | [0.786, 0.854] | < 1e-20 |
 
@@ -214,6 +232,9 @@ Với 500 câu test, mỗi câu sai làm giảm 0.2 điểm accuracy. Khoảng t
   khi so với nhau. Vì vậy, "Qwen + LoRA đứng đầu" chỉ nên hiểu là "ngang nhóm fine-tune", không phải "tốt hơn rõ rệt".
 - Fine-tune tốt hơn BGE + LR một cách có ý nghĩa (p < 0.01 với cả 3 mô hình). BGE + LR tốt hơn TF-IDF + SVM
   (p = 0.013). TF-IDF + SVM tốt hơn Qwen2.5-3B few-shot (p = 0.0001).
+- Fine-tune cũng tốt hơn Qwen-27B few-shot (p = 0.00006 với Qwen + LoRA, 0.007 với BERT-base, 0.023 với DistilBERT).
+  Qwen-27B few-shot và BGE + LR không phân biệt được (p = 0.62). Few-shot tốt hơn zero-shot (p = 0.043). Qwen-27B
+  zero-shot và TF-IDF + SVM không phân biệt được (p = 0.18).
 
 ### 4.4 F1 theo từng nhãn
 
@@ -248,8 +269,9 @@ còn Naive Bayes kém hơn rõ (0.852).
 | Qwen2.5-1.5B-Instruct | 0.602 | 0.750 |
 | Qwen2.5-3B-Instruct | 0.768 | 0.820 |
 
-- Ví dụ few-shot tăng 5–15 điểm. Gấp đôi kích thước mô hình tăng 7–17 điểm. Repo tham khảo đạt 0.948 với Qwen 27B
-  few-shot (mục 6, prompt khác). Điều đó gợi ý rằng khoảng cách chủ yếu đến từ kích thước mô hình.
+- Ví dụ few-shot tăng 5–15 điểm. Gấp đôi kích thước mô hình tăng 7–17 điểm. Với **cùng prompt và cùng 18 ví dụ**,
+  Qwen-27B qua API đạt 0.926 (zero-shot) và 0.948 (few-shot), nên khoảng cách chủ yếu đến từ kích thước mô hình
+  (xem điểm 5).
 - Mỗi mô hình có **thiên lệch hệ thống**:
   - Qwen 1.5B zero-shot gần như không bao giờ đoán HUM (8 lần trên 500 câu, trong khi có 65 câu HUM; F1 của HUM là
     0.11). Một phần nguyên nhân có thể là token đầu của "HUM" là "H", một token rất chung.
@@ -259,42 +281,59 @@ còn Naive Bayes kém hơn rõ (0.852).
     câu DESC.
 - Suy luận chậm: 0.2–0.33 giây mỗi câu trên CPU, chậm hơn TF-IDF hàng chục nghìn lần.
 
-**5. NLI zero-shot không hợp với bài toán này (0.586).** Mô hình NLI được huấn luyện để kiểm tra một câu khẳng định
+**5. LLM lớn qua API dùng tốt khi không có dữ liệu gán nhãn, nhưng chưa bằng fine-tune.**
+
+| Cùng prompt, cùng ví dụ | Qwen2.5-1.5B (local) | Qwen2.5-3B (local) | Qwen-27B (API) |
+|---|---|---|---|
+| zero-shot | 0.602 | 0.768 | 0.926 |
+| few-shot (18 ví dụ) | 0.750 | 0.820 | 0.948 |
+
+- Qwen-27B few-shot ngang BGE + LR (0.940) và hơn mọi phương pháp truyền thống (p < 0.01 so với TF-IDF + SVM),
+  mà chỉ cần 18 câu có nhãn.
+- Chi phí thấp: khoảng $0.13 (zero-shot) đến $0.34 (few-shot) cho 1000 câu. Nhưng mỗi câu mất 1.2–1.6 giây qua mạng,
+  và kết quả phụ thuộc vào server (phiên bản model, hạn mức).
+- Lỗi chính của zero-shot là coi câu ENTY là DESC (15 câu). Ngoài ra, các câu "What does X mean ?" bị gán nhãn ABBR
+  dù X không phải từ viết tắt (ví dụ "What does ciao mean ?"). Ví dụ few-shot sửa phần lớn lỗi ENTY: recall của ENTY
+  tăng từ 0.70 lên 0.89.
+- Khi đã có khoảng 5000 câu gán nhãn, fine-tune một mô hình nhỏ vẫn tốt hơn rõ (0.972–0.978, p < 0.05) và nhanh hơn
+  khoảng 100–300 lần.
+
+**6. NLI zero-shot không hợp với bài toán này (0.586).** Mô hình NLI được huấn luyện để kiểm tra một câu khẳng định
 có suy ra được từ câu khác hay không, không phải để xác định loại câu trả lời mà câu hỏi cần. Nó lẫn DESC với ENTY
 (F1 0.51 và 0.38) và bỏ sót NUM (chỉ nhận đúng 52/113 câu).
 
-**6. ENTY là nhãn khó nhất với hầu như mọi phương pháp.** ENTY gộp hơn 20 loại con (động vật, màu sắc, món ăn, sự
+**7. ENTY là nhãn khó nhất với hầu như mọi phương pháp.** ENTY gộp hơn 20 loại con (động vật, màu sắc, món ăn, sự
 kiện, thuật ngữ…), nên ranh giới với DESC, LOC và NUM không rõ. 8 câu mà cả 3 mô hình fine-tune cùng đoán sai thì 7
 câu là ENTY. Nhiều câu trong số đó có nhãn gốc đáng tranh luận:
 
-| Câu hỏi | Nhãn gốc | Fine-tune đoán | Số phương pháp sai (trên 14) |
-|---|---|---|---|
-| What is the electrical output in Madrid , Spain ? | ENTY | NUM | 14 |
-| What is the sales tax in Minnesota ? | ENTY | NUM / DESC | 14 |
-| What is the criterion for being legally blind ? | ENTY | DESC | 13 |
-| What is the longest major league baseball-winning streak ? | ENTY | NUM | 12 |
-| What is the major fault line near Kentucky ? | ENTY | LOC | 12 |
-| What is foot and mouth disease ? | ENTY | DESC | 12 |
-| What did Jesse Jackson organize ? | HUM | ENTY | 11 |
+| Câu hỏi | Nhãn gốc | Fine-tune đoán | Qwen-27B few-shot đoán | Số phương pháp sai (trên 16) |
+|---|---|---|---|---|
+| What is the electrical output in Madrid , Spain ? | ENTY | NUM | NUM | 16 |
+| What is the sales tax in Minnesota ? | ENTY | NUM / DESC | NUM | 16 |
+| What is the criterion for being legally blind ? | ENTY | DESC | DESC | 15 |
+| What is the longest major league baseball-winning streak ? | ENTY | NUM | NUM | 14 |
+| What is the major fault line near Kentucky ? | ENTY | LOC | LOC | 14 |
+| What is foot and mouth disease ? | ENTY | DESC | DESC | 14 |
+| What did Jesse Jackson organize ? | HUM | ENTY | ENTY | 13 |
 
-Có 125/500 câu đúng với cả 14 phương pháp. Mô hình tốt nhất sai 11 câu. Phần lớn lỗi còn lại nằm ở các câu nhập nhằng
+Có 125/500 câu đúng với cả 16 phương pháp. Mô hình tốt nhất sai 11 câu. Phần lớn lỗi còn lại nằm ở các câu nhập nhằng
 như trên, nên trên TREC-6 mức trần thực tế khó vượt xa khoảng 0.98.
 
-**7. Nên chọn phương pháp nào?**
+**8. Nên chọn phương pháp nào?**
 
 | Tình huống | Gợi ý |
 |---|---|
 | Có dữ liệu gán nhãn, cần chính xác nhất | Fine-tune DistilBERT hoặc BERT (hoặc SLM + LoRA nếu đã có hạ tầng cho LLM) |
 | Cần cực nhanh, rẻ, chạy ở mọi nơi, dễ giải thích | TF-IDF + Linear SVM |
 | Cân bằng giữa hai trường hợp trên, không muốn fine-tune | Embedding tốt (BGE) + Logistic Regression |
-| Không có hoặc có rất ít dữ liệu gán nhãn | API LLM mạnh (zero/few-shot) hoặc LLM mở cỡ lớn. LLM local 1.5–3B chưa đủ tốt |
+| Không có hoặc có rất ít dữ liệu gán nhãn | API LLM cỡ lớn, few-shot (Qwen-27B: 0.948 với 18 ví dụ). LLM local 1.5–3B chưa đủ tốt |
 
 ---
 
 ## 6. Tham khảo: kết quả công bố trong repo hướng dẫn
 
-Repo [ntson2002/demo-text-classification](https://github.com/ntson2002/demo-text-classification) có chạy cả các API
-mà dự án này chưa chạy được. Các số dưới đây được **tính lại từ chính file dự đoán họ công bố**, trên cùng 500 câu
+Repo [ntson2002/demo-text-classification](https://github.com/ntson2002/demo-text-classification) có chạy các API
+mà dự án này chưa chạy được (Claude, TypeSafe, gpt-4o-mini). Các số dưới đây được **tính lại từ chính file dự đoán họ công bố**, trên cùng 500 câu
 test, và khớp với bảng của họ. Đây **không phải** kết quả của dự án này. Chúng chỉ dùng để ước lượng vị trí của các API
 so với kết quả ở mục 4.
 
@@ -316,8 +355,10 @@ So với kết quả của dự án này:
 
 - Các mô hình fine-tune ở đây (0.972–0.978, chọn checkpoint theo validation) **ngang** DistilBERT của repo tham khảo
   (0.974, chọn theo test) và ngang Claude Opus 5.5 zero-shot (0.972).
-- TypeSafe `jev` (0.938) tương đương BGE + LR ở đây (0.940). gpt-4o-mini (0.84–0.87) thấp hơn TF-IDF + SVM ở đây
-  (0.902).
+- Qwen-27B ở đây đạt đúng accuracy như repo tham khảo (0.926 zero-shot, 0.948 few-shot) dù prompt và ví dụ few-shot
+  khác. Macro-F1 hơi khác: 0.902 / 0.932 ở đây, so với 0.893 / 0.938 ở repo tham khảo.
+- TypeSafe `jev` (0.938) tương đương BGE + LR (0.940) và Qwen-27B few-shot (0.948) ở đây. gpt-4o-mini (0.84–0.87)
+  thấp hơn TF-IDF + SVM ở đây (0.902).
 - TF-IDF + Linear SVM ở đây đạt 0.902, so với 0.892 của LinearSVC trong repo tham khảo. Chênh 5 câu, nằm trong sai
   số của tập test.
 
@@ -325,10 +366,11 @@ So với kết quả của dự án này:
 
 ## 7. Hạn chế và hướng phát triển
 
-- **Chưa chạy API thật.** Khi có key, chỉ cần điền `.env` (hoặc đặt biến môi trường) rồi chạy lại notebook 02 và 06.
-  Bảng kết quả, hình và các kiểm định sẽ tự có thêm các dòng API. Với 500 câu test × 2 cấu hình, nên cân nhắc dùng
-  Message Batches API của Anthropic (rẻ hơn 50%, không cần kết quả ngay) hoặc prompt caching cho phần system prompt
-  và few-shot dùng chung.
+- **Chưa chạy Claude và TypeSafe.** Khi có key, chỉ cần điền `.env` (hoặc đặt biến môi trường) rồi chạy lại notebook
+  02 và 06. Câu trả lời của Qwen-27B đã nằm trong cache nên không bị tính tiền lại. Với Claude, nên cân nhắc Message
+  Batches API (rẻ hơn 50%, không cần kết quả ngay) hoặc prompt caching cho phần system prompt và few-shot dùng chung.
+- **Kết quả API phụ thuộc server.** Tên `Qwen-27B` là bí danh, model thật có thể được thay đổi. Dù dùng `temperature=0`,
+  chạy lại vẫn có thể lệch vài câu.
 - **Tập test nhỏ.** 500 câu, ABBR chỉ có 9 câu. Chênh lệch dưới khoảng 2 điểm accuracy giữa hai mô hình thường không
   có ý nghĩa thống kê (mục 4.3). Kết quả mỗi cấu hình chỉ chạy với một seed.
 - **Chỉ có CPU.** Vì vậy chỉ thử LLM local tới 3B tham số, fine-tune ít epoch (3–4) và không tìm siêu tham số cho phần

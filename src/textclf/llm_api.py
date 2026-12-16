@@ -60,6 +60,7 @@ class APIPrediction:
     latency_s: float | None = None
     error: str | None = None
     cached: bool = False
+    cost_usd: float | None = None  # chi phí server báo về (nếu có), ví dụ header của LiteLLM
 
 
 # --------------------------------------------------------------------------------------
@@ -354,6 +355,7 @@ class OpenAICompatibleClassifier(APIClassifier):
     """
 
     env_key = "OPENAI_API_KEY"
+    COST_HEADER = "x-litellm-response-cost"  # server dùng LiteLLM (như server của Khoa) báo chi phí
 
     def __init__(
         self,
@@ -403,11 +405,14 @@ class OpenAICompatibleClassifier(APIClassifier):
         return self._client
 
     def _call(self, question: str) -> APIPrediction:
-        response = self.client.chat.completions.create(**self.request_preview(question))
+        raw = self.client.chat.completions.with_raw_response.create(**self.request_preview(question))
+        response = raw.parse()
         choice = response.choices[0]
         text = choice.message.content or ""
+        cost = raw.headers.get(self.COST_HEADER)
         usage = {"input_tokens": getattr(response.usage, "prompt_tokens", None),
-                 "output_tokens": getattr(response.usage, "completion_tokens", None)}
+                 "output_tokens": getattr(response.usage, "completion_tokens", None),
+                 "cost_usd": float(cost) if cost else None}
         if choice.finish_reason == "length":
             return APIPrediction(label=None, raw=text, error="finish_reason=length", **usage)
         return APIPrediction(label=json.loads(text)["label"], raw=text, **usage)
@@ -499,6 +504,7 @@ def to_method_result(
     tokens_in = sum(p.input_tokens or 0 for p in preds)
     tokens_out = sum(p.output_tokens or 0 for p in preds)
     latency = sum(p.latency_s or 0.0 for p in preds)
+    costs = [p.cost_usd for p in preds if p.cost_usd is not None]
     return MethodResult(
         method_id=method_id,
         name=name,
@@ -512,5 +518,6 @@ def to_method_result(
         notes="Thời gian suy luận = độ trễ trung bình mỗi request qua mạng (gọi tuần tự).",
         params={**params, "n_errors": n_errors, "n_cached": sum(p.cached for p in preds),
                 "input_tokens": tokens_in, "output_tokens": tokens_out,
+                "cost_usd": round(sum(costs), 4) if costs else None,
                 "wall_time_s": round(wall_time_s, 2)},
     )
