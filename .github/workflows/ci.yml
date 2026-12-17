@@ -1,0 +1,72 @@
+name: CI
+
+# Chạy tay (tab Actions > CI > Run workflow) hoặc tự chạy khi merge PR vào main có đổi mã nguồn chính.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "scripts/**"
+      - "notebooks/**"
+      - "pyproject.toml"
+      - "requirements*.txt"
+      - ".github/workflows/ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint & notebooks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - name: Cài công cụ
+        run: python -m pip install "ruff>=0.6" "nbformat>=5.9"
+      - name: Ruff
+        run: ruff check src tests scripts
+      - name: Notebook hợp lệ và đã dọn
+        run: |
+          python -c "import glob, nbformat; [nbformat.validate(nbformat.read(p, as_version=4)) for p in sorted(glob.glob('notebooks/*.ipynb'))]"
+          python scripts/clean_notebooks.py notebooks/*.ipynb
+          if ! git diff --exit-code --stat -- notebooks; then
+            echo "::error::Notebook chưa dọn: chạy 'python scripts/clean_notebooks.py notebooks/*.ipynb' rồi commit lại."
+            exit 1
+          fi
+
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - name: Cài thư viện
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-ci.txt
+          python -m pip install --no-deps -e .
+      - name: Biên dịch toàn bộ mã nguồn
+        run: python -m compileall -q src scripts tests
+      - name: Pytest
+        run: python -m pytest

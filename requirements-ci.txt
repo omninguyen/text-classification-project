@@ -1,0 +1,14 @@
+# Thư viện nhẹ cho CI: đủ để lint, chạy test và kiểm tra notebook, không cần torch/transformers.
+numpy>=2.0
+pandas>=2.2
+scikit-learn>=1.5
+scipy>=1.11
+tqdm>=4.66
+anthropic>=2.21
+openai>=1.50
+requests>=2.32
+python-dotenv>=1.0
+pydantic>=2.7
+nbformat>=5.9
+pytest>=8.0
+ruff>=0.6

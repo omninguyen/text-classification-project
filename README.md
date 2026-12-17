@@ -1,5 +1,7 @@
 # Phân loại văn bản: so sánh 4 hướng tiếp cận trên bộ dữ liệu TREC
 
+[![CI](https://github.com/omninguyen/text-classification-project/actions/workflows/ci.yml/badge.svg)](https://github.com/omninguyen/text-classification-project/actions/workflows/ci.yml)
+
 Bài toán: phân loại **câu hỏi tiếng Anh** vào 6 loại câu trả lời của TREC
 (**ABBR, DESC, ENTY, HUM, LOC, NUM**). Train 5452 câu (tách 10% làm validation), test chuẩn 500 câu.
 
@@ -46,6 +48,7 @@ Cả 2 × 500 câu tốn khoảng $0.23. Claude và TypeSafe chưa chạy vì kh
 ## Cấu trúc thư mục
 
 ```
+├── .github/workflows/ci.yml   # CI: lint, kiểm tra notebook, pytest
 ├── data/trec/                 # dữ liệu TREC gốc (train_5500.label, TREC_10.label)
 ├── src/textclf/               # thư viện dùng chung cho mọi notebook
 │   ├── config.py              # nhãn, mô tả nhãn, đường dẫn, seed
@@ -100,6 +103,19 @@ Chạy kiểm thử:
 ```bash
 pytest
 ```
+
+### CI (GitHub Actions)
+
+Workflow [`ci.yml`](.github/workflows/ci.yml) gồm hai job:
+
+- **Lint & notebooks:** `ruff check`, kiểm tra notebook hợp lệ và đã được dọn bằng `scripts/clean_notebooks.py`.
+- **Test:** `pytest` trên Python 3.10 và 3.13. Job này chỉ cài [`requirements-ci.txt`](requirements-ci.txt), không cần torch hay key API.
+
+Workflow chạy trong hai trường hợp:
+
+- **Tự động:** khi merge PR (hoặc push) vào `main` có thay đổi trong `src/`, `tests/`, `scripts/`, `notebooks/`,
+  `pyproject.toml`, `requirements*.txt` hoặc chính file workflow. Nếu chỉ sửa báo cáo, README hay kết quả thì CI không chạy.
+- **Thủ công:** vào tab **Actions → CI → Run workflow**, chọn nhánh rồi bấm chạy.
 
 ### API key (chỉ cần cho notebook 02)
 
